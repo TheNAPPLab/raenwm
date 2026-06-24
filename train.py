@@ -262,6 +262,12 @@ def main(args):
     """
     Trains a new CDiT model.
     """
+    if getattr(args, 'is_quadro', False):
+        print("Quadro RTX mode activated: Disabling bfloat16 and enabling float16 mixed precision.")
+        args.bfloat16 = 0
+        args.float16 = 1
+        torch.backends.cuda.enable_math_sdp(True)
+
     assert torch.cuda.is_available(), "Training currently requires at least one GPU."
 
     # Setup DDP:
@@ -359,6 +365,9 @@ def main(args):
     opt = torch.optim.AdamW(model.parameters(), lr=base_lr, betas=betas, weight_decay=0.0)
 
     bfloat_enable = bool(hasattr(args, 'bfloat16') and args.bfloat16)
+    float16_enable = bool(hasattr(args, 'float16') and args.float16)
+    amp_enable = bfloat_enable or float16_enable
+    amp_dtype = torch.bfloat16 if bfloat_enable else (torch.float16 if float16_enable else torch.float32)
 
     try:
         attn0 = model.blocks[0].attn
@@ -370,7 +379,7 @@ def main(args):
     except Exception:
         num_heads, head_dim, seqlen = 8, 64, 256
 
-    probe_dtype = torch.bfloat16 if bfloat_enable else torch.float16
+    probe_dtype = amp_dtype
     _maybe_print_flash_attn_status_once(
         device=device,
         dtype=probe_dtype,
@@ -380,7 +389,7 @@ def main(args):
         rank=rank,
     )
 
-    if bfloat_enable:
+    if amp_enable:
         scaler = torch.amp.GradScaler()
 
     # load existing checkpoint
@@ -605,7 +614,7 @@ def main(args):
             y = y.to(device, non_blocking=True)
             rel_t = rel_t.to(device, non_blocking=True)
             
-            with torch.amp.autocast('cuda', enabled=bfloat_enable, dtype=torch.bfloat16):
+            with torch.amp.autocast('cuda', enabled=amp_enable, dtype=amp_dtype):
                 with torch.no_grad():
                     B, T = x.shape[:2]
                     x_flat = x.flatten(0,1)
@@ -630,7 +639,7 @@ def main(args):
                 loss = transport_terms["loss"].mean()
 
             opt.zero_grad()
-            if not bfloat_enable:
+            if not amp_enable:
                 loss.backward()
                 clip_val = float(config.get('grad_clip_val', 1.0))
                 if clip_val and clip_val > 0:
@@ -690,7 +699,7 @@ def main(args):
                     # Use the new checkpoint saving function
                     checkpoint_path = save_checkpoint_with_step(
                         model, ema, opt, args, epoch, train_steps, checkpoint_dir, 
-                        scaler if bfloat_enable else None, scheduler
+                        scaler if amp_enable else None, scheduler
                     )
                     logger.info(f"Saved checkpoint to {checkpoint_path}")
             
@@ -710,7 +719,8 @@ def main(args):
                     device,
                     save_dir,
                     args.global_seed + train_steps,
-                    bfloat_enable,
+                    amp_enable,
+                    amp_dtype,
                     num_cond,
                     transport_cfg=config.get("transport", {}),
                     max_batches=int(config.get("eval_num_batches", 1)),
@@ -735,7 +745,7 @@ def main(args):
 
 
 @torch.no_grad()
-def evaluate(model, rae, transport, sampler_transport, test_dataloaders, rank, batch_size, num_workers, latent_size, device, save_dir, seed, bfloat_enable, num_cond, transport_cfg=None, max_batches=1):
+def evaluate(model, rae, transport, sampler_transport, test_dataloaders, rank, batch_size, num_workers, latent_size, device, save_dir, seed, amp_enable, amp_dtype, num_cond, transport_cfg=None, max_batches=1):
     sampler = DistributedSampler(
         test_dataloaders,
         num_replicas=dist.get_world_size(),
@@ -784,7 +794,7 @@ def evaluate(model, rae, transport, sampler_transport, test_dataloaders, rank, b
         x = x.to(device)
         y = y.to(device)
         rel_t = rel_t.to(device).flatten(0, 1)
-        with torch.amp.autocast('cuda', enabled=bfloat_enable, dtype=torch.bfloat16):
+        with torch.amp.autocast('cuda', enabled=amp_enable, dtype=amp_dtype):
             B, T = x.shape[:2]
             num_goals = T - num_cond
             if num_goals <= 0:
@@ -925,6 +935,7 @@ def get_args_parser():
     parser.add_argument("--eval-every", type=int, default=5000)
     parser.add_argument("--bfloat16", type=int, default=1)
     parser.add_argument("--torch-compile", type=int, default=1)
+    parser.add_argument("--is-quadro", action="store_true", help="Optimize settings for Quadro RTX GPUs")
     return parser
 
 if __name__ == "__main__":

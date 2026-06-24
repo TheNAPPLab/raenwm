@@ -18,3 +18,15 @@ __pycache__/
 .ipynb_checkpoints/
 .DS_Store
 Thumbs.db.cursorignore
+
+# NoMaD repo for data processing
+visualnav-transformer/
+datasets_raw/go_stanford/
+logs/
+datasets_raw/sacson/
+recon_release/
+
+# Data splits and cached datasets
+data_splits/
+*.pkl
+recon_dataset.tar.gz

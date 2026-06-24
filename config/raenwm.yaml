@@ -65,10 +65,15 @@ datasets:
     test: data_splits/sacson/test
     goals_per_obs: 4
 
-  scand:
-    data_folder: data/scand
-    train: data_splits/scand/train
-    test: data_splits/scand/test
+#  scand:
+#    data_folder: data/scand
+#    train: data_splits/scand/train
+#    test: data_splits/scand/test
+#    goals_per_obs: 4
+
+
+  go_stanford:
+    data_folder: data/go_stanford
+    train: data_splits/go_stanford/train
+    test: data_splits/go_stanford/test
     goals_per_obs: 4
-
-

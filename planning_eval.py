@@ -373,12 +373,14 @@ class WM_Planning_Evaluator:
         return out.to(dtype=dxy.dtype)
 
     def encode_to_latent(self, img_norm):
+        # Expects image as 0.0 to 1.0 so we convert from -1 to 1
         img_norm = img_norm.to(self.device)
         with torch.amp.autocast('cuda', enabled=True, dtype=torch.bfloat16):
             x_pix = img_norm * 0.5 + 0.5
             return self.rae.encode(x_pix)
 
     def dino_latent_loss_flat(self, pred_latent, goal_latent):
+        # computes cosine similarity loss between pred_latent and goal_latent
         pred = pred_latent.float().flatten(2).transpose(1, 2)
         goal = goal_latent.float().flatten(2).transpose(1, 2)
         pred = F.normalize(pred, dim=-1)
@@ -393,6 +395,7 @@ class WM_Planning_Evaluator:
         return dist.mean(dim=(1, 2))
 
     def decode_latent_to_img(self, latents, target_h, target_w):
+        #Converts embedding back to Image we also try to get -1 to 1 bacl
         with torch.amp.autocast('cuda', enabled=True, dtype=torch.bfloat16):
             samples = self.rae.decode(latents).float()
         samples = torch.nan_to_num(samples)

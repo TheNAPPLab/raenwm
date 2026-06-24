@@ -120,8 +120,10 @@ class BaseDataset(Dataset):
     def _get_trajectory(self, trajectory_name):
         with open(os.path.join(self.data_folder, trajectory_name, "traj_data.pkl"), "rb") as f:
             traj_data = pickle.load(f)
+            
         for k,v in traj_data.items():
-            traj_data[k] = v.astype('float')
+            traj_data[k] = np.array(v.tolist(), dtype=float)
+            # traj_data[k] = v.astype('float')
         return traj_data
 
     def __len__(self) -> int:
