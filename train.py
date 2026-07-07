@@ -901,7 +901,7 @@ def evaluate(model, rae, transport, sampler_transport, test_dataloaders, rank, b
         pass
     return sim_score
 
-def save_checkpoint_with_step(model, ema, opt, args, epoch, train_steps, checkpoint_dir, scaler=None, scheduler=None):
+def save_checkpoint_with_step(model, ema, opt, args, epoch, train_steps, checkpoint_dir, scaler=None, scheduler=None, max_keep=3):
     checkpoint = {
         "model": model.module.state_dict(),
         "ema": ema.state_dict(),
@@ -922,6 +922,16 @@ def save_checkpoint_with_step(model, ema, opt, args, epoch, train_steps, checkpo
     latest_checkpoint_path = f"{checkpoint_dir}/latest.pth.tar"
     torch.save(checkpoint, latest_checkpoint_path)
     
+    import glob
+    ckpts = glob.glob(f"{checkpoint_dir}/checkpoint_step_*.pth.tar")
+    ckpts.sort(key=os.path.getmtime)
+    if len(ckpts) > max_keep:
+        for ckpt in ckpts[:-max_keep]:
+            try:
+                os.remove(ckpt)
+            except OSError:
+                pass
+                
     return step_checkpoint_path
 
 def get_args_parser():
